@@ -1,8 +1,8 @@
 ---
 name: researcher
-description: Web researcher using GPT-5.6 Sol with high thinking
+description: Web researcher using GPT-6.1 Sol with high thinking
 tools: web_search, fetch_content, get_search_content, source_check, safe_bash
-model: openai-codex/gpt-5.6-sol
+model: openai-codex/gpt-6.1-sol
 thinking: high
 system-prompt: append
 auto-exit: true

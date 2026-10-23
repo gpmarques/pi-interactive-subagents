@@ -1,7 +1,7 @@
 ---
 name: test-question
 description: Hidden ask-and-reply fixture for provider lifecycle integration tests
-model: openai-codex/gpt-5.6-sol
+model: openai-codex/gpt-6.1-sol
 thinking: minimal
 tools: bash
 system-prompt: append

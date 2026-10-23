@@ -33,7 +33,7 @@ The fork did not simply select one HazAT backend and did not merge HazAT wholesa
 | Claude policy | Bundled Claude-oriented role and Claude path under HazAT's configuration | Separately translated built-ins, `dontAsk`, no ambient settings, empty MCP config; unsupported profiles refuse; completed Claude sessions do not resume |
 | Built-in commands | `/plan`, `/iterate`, `/subagent` | `/subagent` only; it queues a parent-model instruction to invoke the tool rather than spawning directly |
 | Bundled roles | planner, scout, worker, reviewer, visual-tester, claude-code | planner, researcher, reviewer, scout, visual-tester, worker |
-| Visual QA | Sonnet with Chrome CDP via `scripts/cdp.mjs`/`chrome-cdp` skill | GPT-5.6 Sol through an ambient-sanitizing temporary `agent-browser` wrapper; reports evidence without editing implementation |
+| Visual QA | Sonnet with Chrome CDP via `scripts/cdp.mjs`/`chrome-cdp` skill | GPT-6.1 Sol through an ambient-sanitizing temporary `agent-browser` wrapper; reports evidence without editing implementation |
 | Pi package namespace | Legacy `@mariozechner/*` and `@sinclair/typebox` | `@earendil-works/*` and `typebox` |
 | Missing-surface polling | A screen-read failure causes a sidecar recheck and then another loop; no distinct confirmed-disappearance result | Backend-specific recognized misses are sidecar-rechecked, delayed briefly, confirmed once, then return `disappeared`; close is idempotent for an already absent surface |
 | Runtime evidence here | Not executed | Exact verification record in [Established](#established) |
@@ -156,7 +156,7 @@ visual-tester → isolated agent-browser   → evidence-backed visual verdict
 
 Planner and worker may spawn only scout/researcher; reviewer, scout, researcher, and visual-tester cannot spawn. The fork's planner is interactive on initial spawn but has no `/plan` workflow or todo pipeline. Any completed-session resume is autonomous/non-interactive by design, so it does not recreate the planner's initial collaboration mode.
 
-The visual roles also differ materially. HazAT pins Sonnet and Chrome CDP tooling. The fork pins GPT-5.6 Sol and requires wrapper-only `agent-browser` calls with inherited `AGENT_BROWSER_*` variables removed, an explicit empty config, and a sanitized unique session. It may write requested evidence/reports but must not edit implementation. A historical live Google check reached `READY`, produced a valid 1280×800 screenshot, and reported no console or page errors; it was not rerun in this audit.
+The visual roles also differ materially. HazAT pins Sonnet and Chrome CDP tooling. The fork pins GPT-6.1 Sol and requires wrapper-only `agent-browser` calls with inherited `AGENT_BROWSER_*` variables removed, an explicit empty config, and a sanitized unique session. It may write requested evidence/reports but must not edit implementation. A historical live Google check reached `READY`, produced a valid 1280×800 screenshot, and reported no console or page errors; it was not rerun in this audit.
 
 ## Ergonomic tradeoffs by actor
 

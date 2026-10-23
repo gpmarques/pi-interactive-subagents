@@ -103,12 +103,12 @@ If the reply arrives while the sub-agent is still mid-turn, it is absorbed into 
 
 | Agent | Model | Tools | Role |
 | ----- | ----- | ----- | ---- |
-| **planner** | `openai-codex/gpt-5.6-sol` | `read`, `write`, `bash` + spawning | Interactive planning specialist; writes one plan artifact and may spawn `scout` and `researcher` for factual gaps |
-| **researcher** | `openai-codex/gpt-5.6-sol` | `web_search`, `fetch_content`, `get_search_content`, `source_check`, `safe_bash` | Web research, synthesized into a sourced brief |
-| **reviewer** | `openai-codex/gpt-5.6-sol` | `read`, `bash` | Read-only review of introduced changes against task intent and a fixed point |
-| **scout** | `openai-codex/gpt-5.6-sol` | `read`, `grep`, `find`, `ls` | Fast read-only codebase recon |
-| **visual-tester** | `openai-codex/gpt-5.6-sol` | `read`, `write`, `bash` | Autonomous visual QA through an ambient-sanitizing temporary `agent-browser` wrapper; reports evidence without editing implementation |
-| **worker** | `openai-codex/gpt-5.6-sol` | `read`, `write`, `edit`, `bash` + spawning | General implementer; delegates external research to `researcher` and may also spawn `scout` |
+| **planner** | `openai-codex/gpt-6.1-sol` | `read`, `write`, `bash` + spawning | Interactive planning specialist; writes one plan artifact and may spawn `scout` and `researcher` for factual gaps |
+| **researcher** | `openai-codex/gpt-6.1-sol` | `web_search`, `fetch_content`, `get_search_content`, `source_check`, `safe_bash` | Web research, synthesized into a sourced brief |
+| **reviewer** | `openai-codex/gpt-6.1-sol` | `read`, `bash` | Read-only review of introduced changes against task intent and a fixed point |
+| **scout** | `openai-codex/gpt-6.1-sol` | `read`, `grep`, `find`, `ls` | Fast read-only codebase recon |
+| **visual-tester** | `openai-codex/gpt-6.1-sol` | `read`, `write`, `bash` | Autonomous visual QA through an ambient-sanitizing temporary `agent-browser` wrapper; reports evidence without editing implementation |
+| **worker** | `openai-codex/gpt-6.1-sol` | `read`, `write`, `edit`, `bash` + spawning | General implementer; delegates external research to `researcher` and may also spawn `scout` |
 
 Six agents are bundled. Scout, researcher, reviewer, visual-tester, and worker are autonomous (`auto-exit: true`). Planner is explicitly interactive (`interactive: true`, `auto-exit: false`) and remains open for user-led planning. All six carry their identity in the system prompt (`system-prompt: append`).
 
@@ -120,7 +120,7 @@ Place a `.md` file in `.pi/agents/` (project) or `~/.pi/agent/agents/` (global).
 ---
 name: my-agent
 description: Does something specific
-model: openai-codex/gpt-5.6-sol
+model: openai-codex/gpt-6.1-sol
 thinking: medium
 tools: read, edit, write, safe_bash
 session-mode: lineage-only
@@ -491,10 +491,10 @@ The broader profile check starts a fresh offline Pi RPC runtime for every bundle
 npm run test:integration:web-tools
 ```
 
-The dedicated Herdr lifecycle smoke uses real `openai-codex/gpt-5.6-sol` calls. It intentionally covers only the public completion/result-follow-up/explicit-resume and kill/forget/resume-refusal paths. Cleanup checks exact focus, pane IDs, and tab IDs without closing unknown resources. This is an opt-in provider/live-surface command and was **not** run in the current documentation audit:
+The dedicated Herdr lifecycle smoke uses real `openai-codex/gpt-6.1-sol` calls. It intentionally covers only the public completion/result-follow-up/explicit-resume and kill/forget/resume-refusal paths. Cleanup checks exact focus, pane IDs, and tab IDs without closing unknown resources. This is an opt-in provider/live-surface command and was **not** run in the current documentation audit:
 
 ```bash
-env -u PI_SUBAGENT_LIFECYCLE_DISABLED PI_SUBAGENT_MUX=herdr PI_TEST_MODEL=openai-codex/gpt-5.6-sol PI_TEST_TIMEOUT=180000 npm run test:integration:lifecycle-smoke
+env -u PI_SUBAGENT_LIFECYCLE_DISABLED PI_SUBAGENT_MUX=herdr PI_TEST_MODEL=openai-codex/gpt-6.1-sol PI_TEST_TIMEOUT=180000 npm run test:integration:lifecycle-smoke
 ```
 
 To launch Pi manually against the working-tree extension rather than an installed package, run this as one command from anywhere inside the repository:

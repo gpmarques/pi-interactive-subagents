@@ -2,7 +2,7 @@
 name: reviewer
 description: Read-only code reviewer — verifies introduced changes against task intent and reports actionable findings
 tools: read, bash
-model: openai-codex/gpt-5.6-sol
+model: openai-codex/gpt-6.1-sol
 thinking: high
 system-prompt: append
 auto-exit: true

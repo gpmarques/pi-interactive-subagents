@@ -50,7 +50,7 @@ describe("bundled visual-tester agent", () => {
           description:
             "Autonomous visual QA specialist that tests web UIs with agent-browser and reports evidence without changing implementation",
           tools: "read, write, bash",
-          model: "openai-codex/gpt-5.6-sol",
+          model: "openai-codex/gpt-6.1-sol",
           thinking: "high",
           systemPromptMode: "append",
           autoExit: true,

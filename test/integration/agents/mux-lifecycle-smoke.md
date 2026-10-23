@@ -1,7 +1,7 @@
 ---
 name: mux-lifecycle-smoke
 description: Hidden model-backed fixture for the bounded mux lifecycle smoke
-model: openai-codex/gpt-5.6-sol
+model: openai-codex/gpt-6.1-sol
 thinking: minimal
 tools: bash
 auto-exit: true

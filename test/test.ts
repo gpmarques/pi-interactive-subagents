@@ -1644,7 +1644,7 @@ describe("subagent discovery", () => {
       const reviewer = testApi.loadAgentDefaults("reviewer");
       assert.ok(reviewer, "expected bundled reviewer to be discoverable");
       assert.deepEqual(reviewer.tools?.split(",").map((tool: string) => tool.trim()), ["read", "bash"]);
-      assert.equal(reviewer.model, "openai-codex/gpt-5.6-sol");
+      assert.equal(reviewer.model, "openai-codex/gpt-6.1-sol");
       assert.equal(reviewer.thinking, "high");
       assert.equal(reviewer.systemPromptMode, "append");
       assert.equal(reviewer.autoExit, true);
@@ -1678,7 +1678,7 @@ describe("subagent discovery", () => {
         "write",
         "bash",
       ]);
-      assert.equal(planner.model, "openai-codex/gpt-5.6-sol");
+      assert.equal(planner.model, "openai-codex/gpt-6.1-sol");
       assert.equal(planner.thinking, "high");
       assert.equal(planner.systemPromptMode, "append");
       assert.equal(planner.interactive, true);

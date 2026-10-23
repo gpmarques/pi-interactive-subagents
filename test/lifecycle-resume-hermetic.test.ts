@@ -169,7 +169,7 @@ describe("hermetic safe subagent resume", () => {
       toolAllowlist: "read,write",
       toolExtensions: [backingExtension],
       toolExtensionIdentities: [],
-      model: "openai-codex/gpt-5.6-sol",
+      model: "openai-codex/gpt-6.1-sol",
       thinking: "xhigh",
       systemPromptMode: "append",
       identity: "EXACT SAVED IDENTITY",
@@ -792,7 +792,7 @@ describe("hermetic safe subagent resume", () => {
     const script = readFileSync(started.details.launchScriptFile, "utf8");
     assert.match(script, new RegExp(`cd '${loadout.cwd}' && env`));
     assert.match(script, new RegExp(`PI_CODING_AGENT_DIR='${loadout.agentDir}'`));
-    assert.match(script, /--model 'openai-codex\/gpt-5\.6-sol:xhigh'/);
+    assert.match(script, /--model 'openai-codex\/gpt-6\.1-sol:xhigh'/);
     assert.match(script, /--no-extensions/);
     assert.match(script, /--tools 'read,write'/);
     assert.match(script, new RegExp(`-e '${backingExtension}'`));

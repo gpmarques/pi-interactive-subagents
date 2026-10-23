@@ -40,7 +40,7 @@ import {
 } from "./harness.ts";
 
 const FIXTURE_AGENT = "mux-lifecycle-smoke";
-const SMOKE_MODEL = "openai-codex/gpt-5.6-sol";
+const SMOKE_MODEL = "openai-codex/gpt-6.1-sol";
 const WORKSPACE_RESTORE_TIMEOUT = 20_000;
 const POST_KILL_VERIFICATION_MS = 5_000;
 const SUITE_FIXED_OVERHEAD_MS = 10_000;
@@ -272,7 +272,7 @@ function assertSmokeProviderEvidence(label: string, sessionFiles: string[]): voi
   assert.ok(assistants.length > 0, `${label} must persist model responses`);
   for (const message of assistants) {
     assert.equal(message.provider, "openai-codex");
-    assert.equal(message.model, "gpt-5.6-sol");
+    assert.equal(message.model, "gpt-6.1-sol");
     assert.equal(message.errorMessage, undefined);
   }
   console.log(`# ${label}: ${assistants.length} persisted Sol responses, 0 provider errors`);

@@ -9,7 +9,7 @@
  *   npm run test:integration:lifecycle
  *
  * Configuration:
- *   PI_TEST_MODEL     — outer-session model (default: openai-codex/gpt-5.6-sol)
+ *   PI_TEST_MODEL     — outer-session model (default: openai-codex/gpt-6.1-sol)
  *   PI_TEST_TIMEOUT   — bounded provider wait in ms (default: 120000)
  */
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -46,7 +46,7 @@ const FIXED_AGENT = "test-echo";
 const FORK_AGENT = "test-fork";
 const QUESTION_AGENT = "test-question";
 const SOL_PROVIDER = "openai-codex";
-const SOL_MODEL = "gpt-5.6-sol";
+const SOL_MODEL = "gpt-6.1-sol";
 const WORKSPACE_RESTORE_TIMEOUT = 20_000;
 const WATCHDOG_ASSERTION_DELAY = SNAPSHOT_STALLED_AFTER_MS + 5_000;
 const backends = getAvailableBackends();
