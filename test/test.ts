@@ -1644,7 +1644,7 @@ describe("subagent discovery", () => {
       const reviewer = testApi.loadAgentDefaults("reviewer");
       assert.ok(reviewer, "expected bundled reviewer to be discoverable");
       assert.deepEqual(reviewer.tools?.split(",").map((tool: string) => tool.trim()), ["read", "bash"]);
-      assert.equal(reviewer.model, "openai-codex/gpt-6.1-sol");
+      assert.equal(reviewer.model, "openai-codex/gpt-6.2-sol");
       assert.equal(reviewer.thinking, "high");
       assert.equal(reviewer.systemPromptMode, "append");
       assert.equal(reviewer.autoExit, true);
@@ -1678,7 +1678,7 @@ describe("subagent discovery", () => {
         "write",
         "bash",
       ]);
-      assert.equal(planner.model, "openai-codex/gpt-6.1-sol");
+      assert.equal(planner.model, "openai-codex/gpt-6.2-sol");
       assert.equal(planner.thinking, "high");
       assert.equal(planner.systemPromptMode, "append");
       assert.equal(planner.interactive, true);
@@ -1707,24 +1707,74 @@ describe("subagent discovery", () => {
     });
   });
 
-  it("worker is granted the spawning toolset restricted to scout and researcher", () => {
-    const worker = testApi.loadAgentDefaults("worker");
-    assert.ok(worker, "expected bundled worker to be discoverable");
-    assert.deepEqual(worker.subagentAgents, ["scout", "researcher"]);
-    assert.deepEqual(worker.tools?.split(",").map((tool: string) => tool.trim()), [
-      "read",
-      "write",
-      "edit",
-      "bash",
-    ]);
+  it("worker is granted the spawning toolset restricted to scout and researcher", async () => {
+    await withIsolatedAgentEnv(() => {
+      const worker = testApi.loadAgentDefaults("worker");
+      assert.ok(worker, "expected bundled worker to be discoverable");
+      assert.deepEqual(worker.subagentAgents, ["scout", "researcher"]);
+      assert.deepEqual(worker.tools?.split(",").map((tool: string) => tool.trim()), [
+        "read",
+        "write",
+        "edit",
+        "bash",
+        "codemode",
+      ]);
 
-    const allowlist = testApi.buildSubagentToolAllowlist(worker.tools, { grantSpawning: true });
-    assert.ok(allowlist, "expected an allowlist");
-    const tools = new Set(allowlist!.split(","));
-    for (const t of ["subagent", "subagent_message", "subagent_resume", "subagent_kill", "subagents_list"]) {
-      assert.ok(tools.has(t), `expected spawning tool ${t} in worker allowlist`);
-    }
-    assert.ok(tools.has("bash"), "expected worker to keep bash");
+      const allowlist = testApi.buildSubagentToolAllowlist(worker.tools, { grantSpawning: true });
+      assert.ok(allowlist, "expected an allowlist");
+      const tools = new Set(allowlist!.split(","));
+      for (const t of ["subagent", "subagent_message", "subagent_resume", "subagent_kill", "subagents_list"]) {
+        assert.ok(tools.has(t), `expected spawning tool ${t} in worker allowlist`);
+      }
+      assert.ok(tools.has("bash"), "expected worker to keep bash");
+    });
+  });
+
+  it("backs codemode only when requested and defaults it only for worker", async () => {
+    await withIsolatedAgentEnv(() => {
+      const backing = testApi.getToolExtensionPath("codemode");
+      assert.ok(backing?.endsWith("tools/codemode.ts"));
+      assert.match(readFileSync(backing, "utf8"), /createCodemodeExtension\(\{ models: false \}\)/);
+      for (const name of ["worker", "planner", "researcher", "reviewer", "scout", "visual-tester"]) {
+        const profile = testApi.loadAgentDefaults(name);
+        assert.ok(profile);
+        assert.equal(profile.model, "openai-codex/gpt-6.2-sol");
+        const allowlist = testApi.buildSubagentToolAllowlist(profile.tools, {
+          grantSpawning: !!profile.subagentAgents?.length,
+        });
+        assert.equal(allowlist.split(",").includes("codemode"), name === "worker");
+        if (name === "worker") {
+          assert.ok(testApi.resolveToolBackingExtensions(allowlist).includes(realpathSync(backing)));
+        }
+      }
+      assert.deepEqual(testApi.resolveToolBackingExtensions("read"), []);
+      assert.deepEqual(testApi.resolveToolBackingExtensions("read,codemode"), [realpathSync(backing)]);
+      assert.match(testApi.resolveClaudeToolPolicy("read,codemode", undefined).error, /codemode/);
+    });
+  });
+
+  it("omits only the bundled worker codemode default on unsupported hosts", async () => {
+    await withIsolatedAgentEnv(({ globalAgentsDir }) => {
+      const worker = testApi.loadAgentDefaults("worker");
+      assert.equal(worker.source, "package");
+      assert.equal(testApi.resolveInitialTools("worker", worker, true), worker.tools);
+      assert.equal(testApi.resolveInitialTools("worker", worker, false), "read,write,edit,bash");
+      writeAgentFile(globalAgentsDir, "worker", "tools: read,codemode");
+      const custom = testApi.loadAgentDefaults("worker");
+      assert.equal(custom.source, "global");
+      assert.equal(testApi.resolveInitialTools("worker", custom, false), custom.tools);
+      assert.equal(testApi.resolveInitialTools("scout", { ...worker }, false), worker.tools);
+      const parts: string[] = [];
+      const backing = testApi.getToolExtensionPath("codemode");
+      testApi.applySandboxToParts(parts, {
+        agent: "worker", toolAllowlist: "read,codemode", toolExtensions: [backing],
+        toolExtensionIdentities: [], model: null, thinking: null,
+        systemPromptMode: null, identity: null, spawnable: null,
+        autoExit: false, cwd: null, agentDir: null,
+      }, { artifactDir: globalAgentsDir, name: "saved-worker" });
+      assert.ok(parts.includes("'read,codemode'"), "saved selections must not use the initial-launch fallback");
+      assert.ok(parts.includes(`'${backing}'`));
+    });
   });
 
   it("grants all pi-web-access tools only to the bundled researcher", () => {

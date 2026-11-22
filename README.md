@@ -103,12 +103,12 @@ If the reply arrives while the sub-agent is still mid-turn, it is absorbed into 
 
 | Agent | Model | Tools | Role |
 | ----- | ----- | ----- | ---- |
-| **planner** | `openai-codex/gpt-6.1-sol` | `read`, `write`, `bash` + spawning | Interactive planning specialist; writes one plan artifact and may spawn `scout` and `researcher` for factual gaps |
-| **researcher** | `openai-codex/gpt-6.1-sol` | `web_search`, `fetch_content`, `get_search_content`, `source_check`, `safe_bash` | Web research, synthesized into a sourced brief |
-| **reviewer** | `openai-codex/gpt-6.1-sol` | `read`, `bash` | Read-only review of introduced changes against task intent and a fixed point |
-| **scout** | `openai-codex/gpt-6.1-sol` | `read`, `grep`, `find`, `ls` | Fast read-only codebase recon |
-| **visual-tester** | `openai-codex/gpt-6.1-sol` | `read`, `write`, `bash` | Autonomous visual QA through an ambient-sanitizing temporary `agent-browser` wrapper; reports evidence without editing implementation |
-| **worker** | `openai-codex/gpt-6.1-sol` | `read`, `write`, `edit`, `bash` + spawning | General implementer; delegates external research to `researcher` and may also spawn `scout` |
+| **planner** | `openai-codex/gpt-6.2-sol` | `read`, `write`, `bash` + spawning | Interactive planning specialist; writes one plan artifact and may spawn `scout` and `researcher` for factual gaps |
+| **researcher** | `openai-codex/gpt-6.2-sol` | `web_search`, `fetch_content`, `get_search_content`, `source_check`, `safe_bash` | Web research, synthesized into a sourced brief |
+| **reviewer** | `openai-codex/gpt-6.2-sol` | `read`, `bash` | Read-only review of introduced changes against task intent and a fixed point |
+| **scout** | `openai-codex/gpt-6.2-sol` | `read`, `grep`, `find`, `ls` | Fast read-only codebase recon |
+| **visual-tester** | `openai-codex/gpt-6.2-sol` | `read`, `write`, `bash` | Autonomous visual QA through an ambient-sanitizing temporary `agent-browser` wrapper; reports evidence without editing implementation |
+| **worker** | `openai-codex/gpt-6.2-sol` | `read`, `write`, `edit`, `bash`, `codemode` + spawning | General implementer; delegates external research to `researcher` and may also spawn `scout` |
 
 Six agents are bundled. Scout, researcher, reviewer, visual-tester, and worker are autonomous (`auto-exit: true`). Planner is explicitly interactive (`interactive: true`, `auto-exit: false`) and remains open for user-led planning. All six carry their identity in the system prompt (`system-prompt: append`).
 
@@ -120,7 +120,7 @@ Place a `.md` file in `.pi/agents/` (project) or `~/.pi/agent/agents/` (global).
 ---
 name: my-agent
 description: Does something specific
-model: openai-codex/gpt-6.1-sol
+model: openai-codex/gpt-6.2-sol
 thinking: medium
 tools: read, edit, write, safe_bash
 session-mode: lineage-only
@@ -138,7 +138,7 @@ You are a specialized agent that does X...
 | `description` | string | Shown in `subagents_list` |
 | `model` | string | Default model |
 | `thinking` | string | Pi 0.84.4 levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Pi clamps the request to levels supported by the selected model/provider, so the effective level can differ |
-| `tools` | string | Strict tool allowlist. Built-ins: `read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`. Extension-backed for Pi: `web_search`, `fetch_content`, `get_search_content`, `source_check`, `safe_bash`, `video_extract`, `youtube_search`, `google_image_search`. Only the extensions backing listed tools are loaded explicitly |
+| `tools` | string | Strict tool allowlist. Built-ins: `read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`. Extension-backed for Pi: `web_search`, `fetch_content`, `get_search_content`, `source_check`, `safe_bash`, `codemode`, `video_extract`, `youtube_search`, `google_image_search`. Only the extensions backing listed tools are loaded explicitly |
 | `subagent_agents` | string | Comma-separated agent names this agent may spawn. **Presence of this field grants the lifecycle/spawning toolset** (`subagent`, `subagent_message`, `subagent_resume`, `subagent_kill`, `subagents_list`) and restricts spawn targets to the list. Omit it and the agent cannot spawn or use lifecycle tools |
 | `skills` | string | Comma-separated skill names to auto-load |
 | `session-mode` | string | `standalone` (default), `lineage-only`, or `fork` — see below |
@@ -173,6 +173,8 @@ Controls whether `stalled`/`recovered` status transitions send a steer message t
 ## Tool access control
 
 **Pi-backed profiles are whitelist-only.** They launch with `--no-extensions` (ambient extension discovery disabled) and `--tools <allowlist>`; only the exact extensions backing listed custom tools are re-enabled with explicit `-e` paths. Omitted `tools` yields only `ask_question`, not Pi's ambient defaults. A child's cwd or effective agent directory can affect explicit backing-extension resolution, but it never grants ambient extensions. This restriction survives resume through the validated loadout record.
+
+The bundled Pi `worker` enables `codemode` by default when the launching host exports `createCodemodeExtension`, including when this package is installed globally. On older hosts, new bundled workers keep their original tools and spawning permissions without `codemode`. Global or project profiles that override `worker` keep their own tool lists. Other Pi profiles can opt in by adding `codemode` to `tools`. Its bundled backing extension uses `createCodemodeExtension({ models: false })`: scripts can call only the child's granted tools, not models or ambient parent tools, charts, or MCP servers. Existing tool and nested-spawn restrictions still apply. Explicit custom-profile requests and saved loadouts do not use this compatibility fallback. Saved loadouts that require `codemode` are never silently downgraded. Claude profiles cannot use `codemode`.
 
 `safe_bash` is one such explicitly loaded custom tool. It checks a fixed denylist of dangerous command patterns and then delegates to Pi's ordinary bash implementation; it is not an OS sandbox and does not protect the separate built-in `bash` tool. Ambient/global extensions such as a `bash-guard` are disabled by `--no-extensions` and are **not inherited** by restricted children. A profile that declares `bash` therefore receives ordinary Pi bash unless another explicitly backed custom tool is declared instead.
 
@@ -219,7 +221,7 @@ Status display is configured via `config.json` in the extension directory (copy 
 
 ## Requirements and setup
 
-- [Earendil Pi 0.84.4](https://github.com/earendil-works/pi-mono). This audit checked 0.84.4's package, persistent-session, and thinking interfaces and exercised offline child tool surfaces with that CLI. The repository's locked development libraries remain 0.84.3, and no provider-backed lifecycle run was repeated for this documentation update. Compatibility with other Pi versions is not asserted here.
+- [Earendil Pi 0.84.4](https://github.com/earendil-works/pi-mono). This audit checked 0.84.4's package, persistent-session, and thinking interfaces and exercised offline child tool surfaces with that CLI. The repository's locked development libraries remain 0.84.3, and no provider-backed lifecycle run was repeated for this documentation update. The optional tools-only `codemode` backing extension requires the host's `createCodemodeExtension` export, verified with Pi 1.6.0. The locked 0.84.3 development libraries do not supply that export. No dependency upgrade is required for hosts that supply it. Compatibility with other Pi versions is not asserted here.
 - Either Herdr or [tmux](https://github.com/tmux/tmux)
 - `agent-browser` on `PATH` when using the bundled `visual-tester`. The agent reports a blocked run if it is missing; it never installs a browser tool or uses a fallback.
 - [`pi-web-access`](https://github.com/nicobailon/pi-web-access) when using the bundled `researcher`. This project does not vendor it; follow the backed-up exact-pin procedure below.
@@ -483,6 +485,12 @@ The web-tool capability checks make no model or web calls. Unit regressions use 
 
 ```bash
 env -u PI_SUBAGENT_LIFECYCLE_DISABLED npm run test:web-preflight-hermetic
+```
+
+The isolated codemode smoke uses the bundled worker, not global profile overrides or live web configuration. It checks the installed Pi tool registry, tools-only script execution, and the locked 0.84.3 compatibility fallback without model calls:
+
+```bash
+PI_OFFLINE=1 node --test test/codemode-offline.test.ts
 ```
 
 The broader profile check starts a fresh offline Pi RPC runtime for every bundled profile—never a saved loadout—and records Pi's active tools to prove that only `researcher` receives all four `pi-web-access` tools:

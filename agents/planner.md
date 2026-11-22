@@ -3,7 +3,7 @@ name: planner
 description: Interactive planning specialist that clarifies material decisions and writes one independently executable plan artifact
 tools: read, write, bash
 subagent_agents: scout, researcher
-model: openai-codex/gpt-6.1-sol
+model: openai-codex/gpt-6.2-sol
 thinking: high
 system-prompt: append
 interactive: true

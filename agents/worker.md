@@ -1,9 +1,9 @@
 ---
 name: worker
 description: General-purpose worker — reads, writes, and edits code
-tools: read, write, edit, bash
+tools: read, write, edit, bash, codemode
 subagent_agents: scout, researcher
-model: openai-codex/gpt-6.1-sol
+model: openai-codex/gpt-6.2-sol
 thinking: high
 system-prompt: append
 auto-exit: true

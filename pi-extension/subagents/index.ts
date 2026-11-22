@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, keyHint } from "@earendil-works/pi-coding-agent";
+import * as piHost from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { execFileSync } from "node:child_process";
@@ -138,6 +139,7 @@ const SubagentParams = Type.Object({
 type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
 
 interface AgentDefaults {
+  source?: AgentSource;
   model?: string;
   tools?: string;
   skills?: string;
@@ -663,6 +665,7 @@ function getToolExtensionPath(
     youtube_search: join(extBase, "youtube-search", "index.ts"),
     google_image_search: join(extBase, "google-image-search", "index.ts"),
     safe_bash: join(SUBAGENTS_DIR, "tools", "safe-bash.ts"),
+    codemode: join(SUBAGENTS_DIR, "tools", "codemode.ts"),
   };
   // Prefer the built-in path, but fall back to a runtime-registered extension
   // when that path no longer exists on disk (e.g. a built-in tool extension
@@ -788,6 +791,18 @@ function resolveSubagentPaths(
   return { effectiveCwd, localAgentDir, effectiveAgentDir };
 }
 
+// Only the new bundled default is optional. Custom requests and saved loadouts stay exact.
+function resolveInitialTools(
+  agentName: string,
+  defaults: AgentDefaults | null,
+  supportsCodemode = "createCodemodeExtension" in piHost && typeof piHost.createCodemodeExtension === "function",
+): string | undefined {
+  if (agentName === "worker" && defaults?.source === "package" && !supportsCodemode) {
+    return defaults.tools?.split(",").map((tool) => tool.trim()).filter((tool) => tool !== "codemode").join(",");
+  }
+  return defaults?.tools;
+}
+
 function getDefaultSessionDirFor(cwd: string, agentDir: string): string {
   const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
   const sessionDir = join(agentDir, "sessions", safePath);
@@ -843,16 +858,16 @@ function resolveEffectiveInteractive(
 
 function loadAgentDefaults(agentName: string): AgentDefaults | null {
   const configDir = getAgentConfigDir();
-  const paths = [
-    join(process.cwd(), ".pi", "agents", `${agentName}.md`),
-    join(configDir, "agents", `${agentName}.md`),
-    join(getBundledAgentsDir(), `${agentName}.md`),
+  const paths: Array<{ path: string; source: AgentSource }> = [
+    { path: join(process.cwd(), ".pi", "agents", `${agentName}.md`), source: "project" },
+    { path: join(configDir, "agents", `${agentName}.md`), source: "global" },
+    { path: join(getBundledAgentsDir(), `${agentName}.md`), source: "package" },
   ];
 
-  for (const p of paths) {
-    if (!existsSync(p)) continue;
-    const parsed = parseAgentDefinition(readFileSync(p, "utf8"), agentName);
-    if (parsed) return parsed;
+  for (const { path, source } of paths) {
+    if (!existsSync(path)) continue;
+    const parsed = parseAgentDefinition(readFileSync(path, "utf8"), agentName);
+    if (parsed) return { ...parsed, source };
   }
 
   return null;
@@ -2369,6 +2384,7 @@ export const __test__ = {
   getShellReadyDelayMs,
   renderSubagentWidgetLines,
   loadAgentDefaults,
+  resolveInitialTools,
   discoverAgentDefinitions,
   resolveEffectiveSessionMode,
   resolveLaunchBehavior,
@@ -2510,7 +2526,7 @@ async function launchSubagent(
 
   const agentDefs = params.agent ? loadAgentDefaults(params.agent) : null;
   const effectiveModel = params.model ?? agentDefs?.model;
-  const effectiveTools = agentDefs?.tools;
+  const effectiveTools = resolveInitialTools(params.agent, agentDefs);
   const effectiveSkills = agentDefs?.skills;
   const effectiveThinking = agentDefs?.thinking;
   const effectiveInteractive = resolveEffectiveInteractive(params, agentDefs);
