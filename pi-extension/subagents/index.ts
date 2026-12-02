@@ -1757,7 +1757,10 @@ function steerSubagent(
   message: string,
   send: (surface: string, command: string) => void = sendCommand,
 ): { ok: true } | { error: string } {
-  const flattened = message.replace(/\s*\n\s*/g, " ").trim();
+  const flattened = message.replace(/\s*[\r\n]+\s*/g, " ").trim();
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(flattened)) {
+    return { error: "A steering message cannot contain terminal control characters." };
+  }
   try {
     send(running.surface, flattened);
     return { ok: true };
@@ -2327,13 +2330,13 @@ async function resumeRegisteredSubagent(
     safeToRollbackClaim = false;
     sendLongCommand(surface, command, {
       scriptPath: launchScriptFile,
-      scriptPreamble: [
-        `# Subagent resume script for ${name}`,
-        `# Generated: ${new Date().toISOString()}`,
-        `# Session: ${sessionPath}`,
-        `# Surface: ${surface}`,
-        `# Resume message file: ${resumeMsgFile}`,
-      ].join("\n"),
+      scriptComments: [
+        `Subagent resume script for ${name}`,
+        `Generated: ${new Date().toISOString()}`,
+        `Session: ${sessionPath}`,
+        `Surface: ${surface}`,
+        `Resume message file: ${resumeMsgFile}`,
+      ],
     });
 
     runningSubagents.set(id, running);
@@ -2695,11 +2698,11 @@ async function launchSubagent(
     launchWithDurableOwnership(running, options.reservation, () => {
       sendLongCommand(surface, command, {
         scriptPath: launchScriptFile,
-        scriptPreamble: [
-          `# Claude Code subagent launch script for ${params.name}`,
-          `# Generated: ${new Date().toISOString()}`,
-          `# Surface: ${surface}`,
-        ].join("\n"),
+        scriptComments: [
+          `Claude Code subagent launch script for ${params.name}`,
+          `Generated: ${new Date().toISOString()}`,
+          `Surface: ${surface}`,
+        ],
       });
     });
     return running;
@@ -2829,12 +2832,12 @@ async function launchSubagent(
   launchWithDurableOwnership(running, options.reservation, () => {
     sendLongCommand(surface, command, {
       scriptPath: launchScriptFile,
-      scriptPreamble: [
-        `# Subagent launch script for ${params.name}`,
-        `# Generated: ${new Date().toISOString()}`,
-        `# Session: ${subagentSessionFile}`,
-        `# Surface: ${surface}`,
-      ].join("\n"),
+      scriptComments: [
+        `Subagent launch script for ${params.name}`,
+        `Generated: ${new Date().toISOString()}`,
+        `Session: ${subagentSessionFile}`,
+        `Surface: ${surface}`,
+      ],
     });
   });
   return running;

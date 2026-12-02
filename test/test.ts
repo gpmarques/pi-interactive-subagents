@@ -3399,7 +3399,14 @@ describe("tmux.ts interpretExitSidecar", () => {
   });
 });
 
-describe("tmux.ts missing-pane polling", () => {
+describe("tmux.ts missing-pane polling", { timeout: 5_000 }, () => {
+  const preference = process.env.PI_SUBAGENT_MUX;
+  before(() => { process.env.PI_SUBAGENT_MUX = "tmux"; });
+  after(() => {
+    if (preference === undefined) delete process.env.PI_SUBAGENT_MUX;
+    else process.env.PI_SUBAGENT_MUX = preference;
+  });
+
   const missingPaneError = () => Object.assign(
     new Error("tmux capture-pane failed: can't find pane: %42"),
     { stderr: JSON.stringify({ error: { code: "pane_not_found" } }) },
@@ -4341,14 +4348,17 @@ describe("subagent interruption", () => {
     let sentText = "";
     const running = makeRunning();
 
-    const result = testApi.steerSubagent(running, "do this\nthen that", (surface: string, text: string) => {
+    const result = testApi.steerSubagent(running, "do this\nthen that\rthen finish", (surface: string, text: string) => {
       sentSurface = surface;
       sentText = text;
     });
 
     assert.deepEqual(result, { ok: true });
     assert.equal(sentSurface, "pane-1");
-    assert.equal(sentText, "do this then that");
+    assert.equal(sentText, "do this then that then finish");
+    assert.match(testApi.steerSubagent(running, "bad\u001binput", () => {
+      assert.fail("must not send terminal control characters");
+    }).error, /control characters/);
   });
 
   it("returns an explicit error when steering delivery fails", () => {

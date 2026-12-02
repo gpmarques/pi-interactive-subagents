@@ -77,10 +77,10 @@ export const PI_TIMEOUT = Number(process.env.PI_TEST_TIMEOUT ?? "120000");
 
 // ── Backend detection ──
 
-/** Return only the backend selected by the public mux interface, or none. */
+/** The legacy suites use the caller's mux. The Rex smoke creates its own session. */
 export function getAvailableBackends(): MuxBackend[] {
   const backend = getMuxBackend();
-  return backend ? [backend] : [];
+  return backend && backend !== "rex" ? [backend] : [];
 }
 
 export function focusSurface(backend: MuxBackend, surface: string): void {

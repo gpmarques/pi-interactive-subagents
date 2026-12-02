@@ -1,8 +1,8 @@
 /**
  * Terminal multiplexer module for subagent surfaces.
  *
- * Callers use one small, backend-neutral interface. Concrete tmux and Herdr
- * syntax, identity lookup, output parsing, and missing-pane classification stay
+ * Callers use one small, backend-neutral interface. Backend command syntax,
+ * identity lookup, output parsing, and missing-pane classification stay
  * behind private adapters; lifecycle policy remains in this module.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   isBackendAvailable,
+  isRexBlockId,
   muxAdapterFor,
   type AdapterBackend,
   type MuxAdapter,
@@ -27,7 +28,7 @@ const errorAdapters = new WeakMap<object, MuxAdapter>();
 function muxPreference(): MuxPreference {
   const value = process.env.PI_SUBAGENT_MUX;
   if (value === undefined) return "auto";
-  if (value === "tmux" || value === "herdr") return value;
+  if (value === "tmux" || value === "herdr" || value === "rex") return value;
   return "invalid";
 }
 
@@ -41,18 +42,25 @@ export function isHerdrAvailable(): boolean {
   return isBackendAvailable("herdr");
 }
 
-/** Resolve the configured backend, or null when selection is invalid/unavailable. */
-export function getMuxBackend(): MuxBackend | null {
+function selectMuxBackend(forSplit = false): MuxBackend | null {
   const preference = muxPreference();
   if (preference === "invalid") return null;
-  if (preference === "tmux" || preference === "herdr") {
+  if (preference !== "auto") {
+    if (forSplit && preference === "rex") return "rex";
     return isBackendAvailable(preference) ? preference : null;
   }
 
   // Herdr must win when both marker sets coexist; nested/stale TMUX is common.
   if (isBackendAvailable("herdr")) return "herdr";
   if (isBackendAvailable("tmux")) return "tmux";
+  // Rex rejects splits without a live-context probe.
+  if (forSplit ? isRexBlockId(process.env.REX_BLOCK) : isBackendAvailable("rex")) return "rex";
   return null;
+}
+
+/** Resolve the configured backend, or null when selection is invalid/unavailable. */
+export function getMuxBackend(): MuxBackend | null {
+  return selectMuxBackend();
 }
 
 export function isMuxAvailable(): boolean {
@@ -62,7 +70,7 @@ export function isMuxAvailable(): boolean {
 export function muxSetupHint(): string {
   const preference = muxPreference();
   if (preference === "invalid") {
-    return 'Set PI_SUBAGENT_MUX to exactly "tmux" or "herdr".';
+    return 'Set PI_SUBAGENT_MUX to exactly "tmux", "herdr", or "rex".';
   }
   if (preference === "tmux") {
     return "Start pi inside tmux (`tmux new -A -s pi 'pi'`).";
@@ -70,11 +78,14 @@ export function muxSetupHint(): string {
   if (preference === "herdr") {
     return "Start pi inside Herdr (`herdr`, then run `pi`).";
   }
-  return "Start pi inside Herdr (`herdr`, then run `pi`) or tmux (`tmux new -A -s pi 'pi'`).";
+  if (preference === "rex") {
+    return "Run pi inside a live Rex terminal with `rex` on PATH.";
+  }
+  return "Run pi inside Herdr (`herdr`, then `pi`), tmux (`tmux new -A -s pi 'pi'`), or Rex (with `rex` on PATH).";
 }
 
-function requireMuxAdapter(): MuxAdapter {
-  const backend = getMuxBackend();
+function requireMuxAdapter(forSplit = false): MuxAdapter {
+  const backend = selectMuxBackend(forSplit);
   if (!backend) {
     const prefix = muxPreference() === "invalid"
       ? `Invalid PI_SUBAGENT_MUX value ${JSON.stringify(process.env.PI_SUBAGENT_MUX)}.`
@@ -84,8 +95,13 @@ function requireMuxAdapter(): MuxAdapter {
   return muxAdapterFor(backend);
 }
 
+function knownSurfaceAdapter(surface: string): MuxAdapter | undefined {
+  // A full Rex block ID still routes after a reload clears the owner map.
+  return surfaceAdapters.get(surface) ?? (isRexBlockId(surface) ? muxAdapterFor("rex") : undefined);
+}
+
 function adapterForSurface(surface: string): MuxAdapter {
-  return surfaceAdapters.get(surface) ?? requireMuxAdapter();
+  return knownSurfaceAdapter(surface) ?? requireMuxAdapter();
 }
 
 function tagAdapterError(error: unknown, adapter: MuxAdapter): void {
@@ -134,8 +150,8 @@ export function createSurfaceSplit(
   direction: "left" | "right" | "up" | "down",
   fromSurface?: string,
 ): string {
-  const adapter = (fromSurface ? surfaceAdapters.get(fromSurface) : undefined)
-    ?? requireMuxAdapter();
+  const adapter = (fromSurface ? knownSurfaceAdapter(fromSurface) : undefined)
+    ?? requireMuxAdapter(true);
   const surface = callAdapter(
     adapter,
     () => adapter.createSurfaceSplit(name, direction, fromSurface),
@@ -164,7 +180,7 @@ export function sendCommand(surface: string, command: string): void {
 export function sendLongCommand(
   surface: string,
   command: string,
-  options?: { scriptPath?: string; scriptPreamble?: string },
+  options?: { scriptPath?: string; scriptPreamble?: string; scriptComments?: string[] },
 ): string {
   const scriptPath =
     options?.scriptPath ??
@@ -173,9 +189,15 @@ export function sendLongCommand(
       "pi-subagent-scripts",
       `cmd-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.sh`,
     );
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(scriptPath) && adapterForSurface(surface).backend === "rex") {
+    throw new Error("Cannot send a script path with terminal control characters to Rex.");
+  }
   mkdirSync(dirname(scriptPath), { recursive: true });
 
   const scriptParts = ["#!/bin/bash"];
+  for (const comment of options?.scriptComments ?? []) {
+    scriptParts.push(`# ${comment.replace(/[\r\n]+/g, " ")}`);
+  }
   if (options?.scriptPreamble) {
     scriptParts.push(options.scriptPreamble.trimEnd());
   }
@@ -220,7 +242,7 @@ export function isMissingSurfaceError(error: unknown): boolean {
   }
 
   const preference = muxPreference();
-  if (preference === "tmux" || preference === "herdr") {
+  if (preference !== "auto" && preference !== "invalid") {
     return muxAdapterFor(preference).isMissingSurfaceError(error);
   }
   const backend = getMuxBackend();

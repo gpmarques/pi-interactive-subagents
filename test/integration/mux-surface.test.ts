@@ -8,9 +8,14 @@
  * Run inside the selected multiplexer:
  *   PI_SUBAGENT_MUX=herdr npm run test:integration:surface
  *   PI_SUBAGENT_MUX=tmux npm run test:integration:surface
+ *   PI_TEST_REX=1 npm run test:integration:surface  # creates disposable sessions
  */
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { getMuxBackend, pollForExit } from "../../pi-extension/subagents/mux.ts";
 import {
   getAvailableBackends,
   createTestEnv,
@@ -35,12 +40,12 @@ import {
   type TestEnv,
 } from "./harness.ts";
 
-const backends = getAvailableBackends();
+const testRex = process.env.PI_TEST_REX === "1";
+const backends = testRex ? [] : getAvailableBackends();
 const FOCUS_TEST_SHELL_READY_DELAY_MS = Number(process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS ?? "2500");
 
-if (backends.length === 0) {
-  console.log("⚠️  No selected mux backend is available — skipping mux-surface integration tests");
-  console.log('   Run inside Herdr or tmux and set PI_SUBAGENT_MUX to "herdr" or "tmux".');
+if (!testRex && backends.length === 0) {
+  console.log('No Herdr or tmux backend is selected. For Rex, run with PI_TEST_REX=1.');
 }
 
 for (const backend of backends) {
@@ -232,3 +237,155 @@ for (const backend of backends) {
     }
   });
 }
+
+function rex(...args: string[]): string {
+  return execFileSync("rex", ["--autostart=false", "--timeout=2s", ...args], {
+    encoding: "utf8", timeout: 5_000, stdio: "pipe",
+  });
+}
+
+function rexSessions(): Array<{ session_id: string; label: string }> {
+  return JSON.parse(rex("ls", "--json")).sessions;
+}
+
+function rexLayout(id: string) {
+  const session = JSON.parse(rex("session", "inspect", id, "--json")) as {
+    active_window_id: string;
+    windows: Array<{ window_id: string; focused_block_id: string; layers: Array<{ layout: unknown }> }>;
+  };
+  return {
+    active: session.active_window_id,
+    windows: session.windows.map((window) => ({
+      id: window.window_id, focus: window.focused_block_id, layout: window.layers.map((layer) => layer.layout),
+    })),
+  };
+}
+
+it("routes and closes a moved Rex child in disposable background sessions", {
+  skip: !testRex, timeout: 45_000,
+}, async () => {
+  const existing = new Map(rexSessions().map(({ session_id }) => [session_id, rexLayout(session_id)]));
+  const label = `rex-mux-smoke-${uniqueId()}`;
+  const labels = [label, `${label}-destination`];
+  const ownedIds = new Set<string>();
+  const env = createTestEnv();
+  const cwd = process.cwd();
+  const rexBlock = process.env.REX_BLOCK;
+  const preference = process.env.PI_SUBAGENT_MUX;
+  const inspectBlock = (session: string, block: string) =>
+    JSON.parse(rex("block", "inspect", "-s", session, block, "--json")).block;
+  const newSession = (name: string) => {
+    const created = JSON.parse(rex("new", name, "--shell=none", "--json", "--", "/bin/sleep", "120")) as {
+      session_id: string; initial_windows: Array<{ block_ids: string[] }>;
+    };
+    const id = created.session_id;
+    assert.match(id, /^session:[0-9a-f-]{36}$/);
+    assert.ok(!existing.has(id) && !ownedIds.has(id));
+    ownedIds.add(id);
+    const block = created.initial_windows[0].block_ids[0];
+    // Rex apps can subscribe to a session without owning its blocks.
+    assert.ok(!inspectBlock(id, block).owner, "The disposable anchor must not belong to an app client");
+    return { id, block };
+  };
+  try {
+    const { id, block: caller } = newSession(label);
+    const original = rexLayout(id);
+    const callerSize = () => JSON.parse(rex("block", "call", "-s", caller, "-b", caller, "size"));
+    const originalSize = callerSize();
+    assert.equal(original.windows.length, 1);
+    assert.equal(original.windows[0].focus, caller);
+    process.env.REX_BLOCK = caller;
+    process.env.PI_SUBAGENT_MUX = "rex";
+    assert.equal(getMuxBackend(), "rex");
+
+    const project = join(env.dir, "cwd 'with quotes'");
+    mkdirSync(project);
+    process.chdir(project);
+    const child = createTrackedSurface(env, "--fixture");
+    const natural = createTrackedSurface(env, "natural-exit");
+    const expanded = rexLayout(id);
+    const childBlock = inspectBlock(id, child);
+    assert.ok(!childBlock.owner && !inspectBlock(id, natural).owner);
+    assert.equal(expanded.active, original.active);
+    assert.deepEqual(callerSize(), originalSize);
+    assert.equal(expanded.windows.length, 3);
+    assert.deepEqual(expanded.windows.find((window) => window.id === original.active), original.windows[0]);
+    assert.equal(new Set(expanded.windows.map((window) => window.id)).size, 3);
+    assert.deepEqual(new Set(expanded.windows.map((window) => window.focus)), new Set([caller, child, natural]));
+    await sleep(FOCUS_TEST_SHELL_READY_DELAY_MS);
+
+    const cwdFile = join(project, "cwd.txt");
+    const inputFile = join(project, "input.txt");
+    sendLongCommand(child, [
+      `pwd -P > ${shellEscape(cwdFile)}`,
+      "stty -echo",
+      "trap 'stty echo' EXIT",
+      "printf '%s\\n' REX_FIXTURE_READY",
+      "IFS= read -r line",
+      `printf '%s' "$line" > ${shellEscape(inputFile)}`,
+      "echo '__SUBAGENT_DONE_'$?'__'",
+    ].join("\n"), { scriptPath: join(project, "fixture 'script'.sh") });
+    await waitForScreen(child, /REX_FIXTURE_READY/, 10_000);
+    assert.equal((await waitForFile(cwdFile, 5_000)).trim(), realpathSync(project));
+    const { id: destination, block: sibling } = newSession(labels[1]);
+    const siblingLayout = rexLayout(destination);
+    const siblingWindow = inspectBlock(destination, sibling).window_id;
+    assert.equal(siblingWindow, siblingLayout.active);
+    // Rex can move windows between sessions, then move blocks between windows in one session.
+    assert.ok(expanded.windows.some(({ id, focus }) => id === childBlock.window_id && focus === child));
+    rex("window", "move", "-s", id, childBlock.window_id, "--to", destination, "--focus=false");
+    assert.equal(inspectBlock(destination, child).window_id, childBlock.window_id);
+    rex("move", "-s", destination, child, "right", sibling);
+    assert.equal(inspectBlock(destination, child).window_id, siblingWindow);
+    assert.equal(inspectBlock(destination, sibling).window_id, siblingWindow);
+    assert.equal(rexLayout(destination).active, siblingWindow);
+
+    sendCommand(natural, "exit");
+    assert.deepEqual(await pollForExit(natural, AbortSignal.timeout(10_000), { interval: 50 }), {
+      reason: "disappeared", exitCode: 1,
+    });
+    closeSurface(natural);
+    untrackSurface(env, natural);
+    assert.deepEqual(rexLayout(id), original);
+    assert.deepEqual(callerSize(), originalSize);
+    rex("block", "close", "-s", id, caller);
+    assert.throws(() => inspectBlock(caller, caller), { status: 3 });
+
+    // Leave REX_BLOCK set to the closed caller and drop the original mux's surface map.
+    const reloadUrl = new URL("../../pi-extension/subagents/mux.ts?rex-moved-smoke", import.meta.url);
+    const reloaded = await import(reloadUrl.href) as typeof import("../../pi-extension/subagents/mux.ts");
+    assert.equal(reloaded.getMuxBackend(), null);
+    assert.match(await reloaded.readScreenAsync(child, 50), /REX_FIXTURE_READY/);
+    const input = `steer '$HOME' "quoted" ; not shell code`;
+    reloaded.sendCommand(child, input); // The fixture reads stdin without executing it.
+    assert.equal(await waitForFile(inputFile, 5_000), input);
+    assert.deepEqual(await reloaded.pollForExit(child, AbortSignal.timeout(10_000), { interval: 50 }), {
+      reason: "sentinel", exitCode: 0,
+    });
+    assert.match(reloaded.readScreen(child, 50), /__SUBAGENT_DONE_0__/);
+    reloaded.closeSurface(child);
+    reloaded.closeSurface(child);
+    untrackSurface(env, child);
+    assert.throws(() => inspectBlock(destination, child), { status: 3 });
+    assert.equal(inspectBlock(destination, sibling).window_id, siblingWindow);
+    assert.deepEqual(rexLayout(destination), siblingLayout);
+  } finally {
+    process.chdir(cwd);
+    try {
+      cleanupTestEnv(env);
+    } finally {
+      if (rexBlock === undefined) delete process.env.REX_BLOCK;
+      else process.env.REX_BLOCK = rexBlock;
+      if (preference === undefined) delete process.env.PI_SUBAGENT_MUX;
+      else process.env.PI_SUBAGENT_MUX = preference;
+      // The labels also recover creates that succeeded on the server but returned unusable JSON.
+      const owned = rexSessions().filter(({ session_id, label }) =>
+        !existing.has(session_id) && (ownedIds.has(session_id) || labels.includes(label)))
+        .map(({ session_id }) => session_id);
+      if (owned.length) rex("kill", ...owned);
+      assert.deepEqual(new Set(rexSessions().map(({ session_id }) => session_id)), new Set(existing.keys()));
+      for (const [id, before] of existing) assert.deepEqual(rexLayout(id), before);
+      console.log(`Disposable Rex sessions removed; ${existing.size} existing layouts unchanged.`);
+    }
+  }
+});

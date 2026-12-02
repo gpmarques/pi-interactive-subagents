@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-export type AdapterBackend = "tmux" | "herdr";
+export type AdapterBackend = "tmux" | "herdr" | "rex";
 export type SplitDirection = "left" | "right" | "up" | "down";
 
 export interface MuxAdapter {
@@ -318,7 +318,131 @@ const herdrAdapter: MuxAdapter = {
   },
 };
 
+// ── Rex adapter ──
+
+export function isRexBlockId(value: unknown): value is string {
+  return typeof value === "string" && value.length === 42 &&
+    /^block:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+}
+
+function rexBlockScope(block: unknown): string[] {
+  if (!isRexBlockId(block)) throw new Error("Expected a full Rex block ID.");
+  return ["-s", block];
+}
+
+const rexFlags = ["--autostart=false", "--timeout=2s"];
+const rexCaptureBytes = 256 * 1024;
+const rexOptions = { encoding: "utf8", timeout: 5_000, maxBuffer: rexCaptureBytes + 1024 } as const;
+
+class RexMissingBlockError extends Error {}
+
+function throwRexTargetError(error: unknown, block: string): never {
+  const exit = error as { status?: unknown; code?: unknown; stderr?: string };
+  if (exit?.status === 3 || exit?.code === 3) {
+    const missing = `Error: block target "${block}" not found`;
+    const diagnostic = exit.stderr?.replace(/\r?\n$/, "");
+    if (diagnostic === missing || diagnostic === `${missing}: session scope: no open block has ID "${block}"`) {
+      throw new RexMissingBlockError(diagnostic, { cause: error });
+    }
+  }
+  throw error;
+}
+
+function rexExec(args: string[], input?: string): string {
+  return execFileSync("rex", [...rexFlags, ...args], { ...rexOptions, input, stdio: "pipe" });
+}
+
+function rexCaptureArgs(block: string): string[] {
+  // Skip startup scripts so the pipeline is the only job. Job control gives it its own group.
+  // Node's SIGTERM interrupts wait so Bash can kill and reap the group before exiting.
+  return ["-p", "-m", "-o", "pipefail", "-c", `
+trap 'kill -KILL %1 2>/dev/null; wait 2>/dev/null; trap - TERM; kill -TERM "$$"' TERM
+"$@" | tail -c ${rexCaptureBytes} &
+wait %1
+`, "--", "rex", ...rexFlags, "capture", ...rexBlockScope(block), "-b", block, "--trim", "--unwrap"];
+}
+
+function rexRecentLines(output: string, lines: number): string {
+  const rows = output.split("\n");
+  while (rows.length && rows[rows.length - 1].trim() === "") rows.pop();
+  return rows.slice(-Math.max(1, lines)).join("\n");
+}
+
+const rexAdapter: MuxAdapter = {
+  backend: "rex",
+
+  isAvailable(): boolean {
+    const block = process.env.REX_BLOCK;
+    if (!isRexBlockId(block)) return false;
+    try {
+      const identity = parseJson(rexExec(["whoami", "--json"])) as { block_id?: unknown } | null;
+      return identity?.block_id === block;
+    } catch {
+      return false;
+    }
+  },
+
+  createSurface(name: string): string {
+    const caller = process.env.REX_BLOCK;
+    const output = rexExec([
+      "window", "new", ...rexBlockScope(caller), "--focus=false", "-c", process.cwd(), "--json",
+      name.startsWith("-") ? `subagent ${name}` : name,
+    ]);
+    const parsed = parseJson(output) as { block_ids?: unknown } | null;
+    const ids = parsed?.block_ids;
+    if (!Array.isArray(ids) || ids.length !== 1 || !isRexBlockId(ids[0]) || ids[0] === caller) {
+      throw new Error("Unexpected Rex window new output: expected one new full block ID.");
+    }
+    return ids[0];
+  },
+
+  createSurfaceSplit(): never {
+    throw new Error("Rex does not support directional splits for subagents.");
+  },
+
+  sendCommand(block: string, command: string): void {
+    const target = [...rexBlockScope(block), "-b", block];
+    try {
+      rexExec(["send", ...target], command);
+      rexExec(["send-key", ...target, "enter"]);
+    } catch (error) {
+      throwRexTargetError(error, block);
+    }
+  },
+
+  readScreen(block: string, lines: number): string {
+    try {
+      const output = execFileSync("bash", rexCaptureArgs(block), { ...rexOptions, stdio: "pipe" });
+      return rexRecentLines(output, lines);
+    } catch (error) {
+      throwRexTargetError(error, block);
+    }
+  },
+
+  async readScreenAsync(block: string, lines: number): Promise<string> {
+    try {
+      const { stdout } = await execFileAsync("bash", rexCaptureArgs(block), rexOptions);
+      return rexRecentLines(stdout, lines);
+    } catch (error) {
+      throwRexTargetError(error, block);
+    }
+  },
+
+  killSurface(block: string): void {
+    try {
+      rexExec(["block", "close", ...rexBlockScope(block), block]);
+    } catch (error) {
+      throwRexTargetError(error, block);
+    }
+  },
+
+  isMissingSurfaceError(error: unknown): boolean {
+    return error instanceof RexMissingBlockError;
+  },
+};
+
 export function muxAdapterFor(backend: AdapterBackend): MuxAdapter {
+  if (backend === "rex") return rexAdapter;
   return backend === "herdr" ? herdrAdapter : tmuxAdapter;
 }
 

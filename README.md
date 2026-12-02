@@ -1,8 +1,8 @@
 # pi-interactive-subagents
 
-Async subagents for [pi](https://github.com/earendil-works/pi-mono), running on tmux or Herdr terminal surfaces. Spawn a sub-agent, keep working in the main session, and automatically receive either its result after exit or an idle report when it settles but remains alive. Fully non-blocking.
+Async subagents for [pi](https://github.com/earendil-works/pi-mono), running on tmux, Herdr, or Rex terminal surfaces. Spawn a sub-agent, keep working in the main session, and automatically receive either its result after exit or an idle report when it settles but remains alive. Fully non-blocking.
 
-This fork supports exactly two terminal backends: [tmux](https://github.com/tmux/tmux) and Herdr. See [Acknowledgements](#acknowledgements) for its relationship to the HazAT original.
+This fork supports [tmux](https://github.com/tmux/tmux), Herdr, and [Rex](https://www.superlogical.com/rex). See [Acknowledgements](#acknowledgements) for its relationship to the HazAT original.
 
 For a component and lifecycle overview, see the [coarse system map](docs/system-maps/interactive-subagents-overview.md).
 
@@ -10,7 +10,7 @@ For a component and lifecycle overview, see the [coarse system map](docs/system-
 
 `subagent()` returns immediately. The sub-agent runs in its own terminal surface while a live widget above the input tracks every running sub-agent. Pi-backed children follow one lifecycle invariant: every fully settled child either exits for normal result delivery, or remains alive and atomically publishes one immutable state record for that settled cycle. The parent drains accumulated records in creation order as one notification per batch: `subagent_question` when the newest state awaits an answer, otherwise `subagent_idle`. Notifications include the latest assistant response when available and never infer finality from its wording.
 
-Surface placement is backend-specific and focus-preserving. tmux creates a detached right split from the caller pane. Herdr creates a background tab in the caller's explicit workspace with `--no-focus`, so the parent remains focused. Launches and later reads/messages/closes target explicit surface IDs; each surface stays pinned to the backend that created it even if environment variables change.
+Surface placement is backend-specific and focus-preserving. tmux creates a detached right split from the caller pane. Herdr creates a background tab in the caller's workspace. Rex creates one native background tab per child, with no focus or size change for the caller. Launch, read, send, and close target exact surface IDs. Each surface stays pinned to its backend even if environment variables change.
 
 ```
 ╭─ Subagents ──────────────────────────── 2 running ─╮
@@ -21,9 +21,9 @@ Surface placement is backend-specific and focus-preserving. tmux creates a detac
 
 Spawn several in parallel — they run concurrently and deliver results back independently as each finishes.
 
-When tmux is selected, panes are kept evenly sized: the extension re-applies an `even-horizontal` layout after every spawn and exit (debounced). The layout is a single constant, `SUBAGENT_TMUX_LAYOUT` in `pi-extension/subagents/mux-adapters.ts`—change it to any named tmux layout (`main-vertical`, `tiled`, …). This paragraph does not apply to Herdr tabs.
+When tmux is selected, panes are kept evenly sized: the extension re-applies an `even-horizontal` layout after every spawn and exit (debounced). The layout is a single constant, `SUBAGENT_TMUX_LAYOUT` in `pi-extension/subagents/mux-adapters.ts`—change it to any named tmux layout (`main-vertical`, `tiled`, …). This layout does not apply to Herdr or Rex tabs.
 
-The backend-neutral split seam supports all four directions in tmux. Herdr supports only explicit right/down splits; left/up reject before mutation because emulating them with a swap would steal focus. Public `subagent` creation uses a background Herdr tab rather than this split seam.
+The backend-neutral split seam supports all four directions in tmux. Herdr supports only explicit right/down splits; left/up reject before mutation because emulating them with a swap would steal focus. Rex does not support directional splits for subagents. Public `subagent` creation uses background tabs in Herdr and Rex.
 
 If your shell startup is slow and launch commands get dropped before the prompt is ready, raise the delay:
 
@@ -222,7 +222,7 @@ Status display is configured via `config.json` in the extension directory (copy 
 ## Requirements and setup
 
 - [Earendil Pi 0.84.4](https://github.com/earendil-works/pi-mono). This audit checked 0.84.4's package, persistent-session, and thinking interfaces and exercised offline child tool surfaces with that CLI. The repository's locked development libraries remain 0.84.3, and no provider-backed lifecycle run was repeated for this documentation update. The optional tools-only `codemode` backing extension requires the host's `createCodemodeExtension` export, verified with Pi 1.6.0. The locked 0.84.3 development libraries do not supply that export. No dependency upgrade is required for hosts that supply it. Compatibility with other Pi versions is not asserted here.
-- Either Herdr or [tmux](https://github.com/tmux/tmux)
+- Herdr, [tmux](https://github.com/tmux/tmux), or [Rex](https://www.superlogical.com/rex) with `rex` on `PATH`
 - `agent-browser` on `PATH` when using the bundled `visual-tester`. The agent reports a blocked run if it is missing; it never installs a browser tool or uses a fallback.
 - [`pi-web-access`](https://github.com/nicobailon/pi-web-access) when using the bundled `researcher`. This project does not vendor it; follow the backed-up exact-pin procedure below.
 
@@ -452,7 +452,7 @@ pi remove git:github.com/gpmarques/pi-interactive-subagents       # user scope
 pi remove git:github.com/gpmarques/pi-interactive-subagents -l    # project scope
 ```
 
-Start Pi with its normal persistent session inside either supported backend. Do not pass `--no-session` when the parent must spawn children:
+Start Pi with its normal persistent session inside a supported backend. Do not pass `--no-session` when the parent must spawn children:
 
 ```bash
 # Herdr: start Herdr, then run `pi` in its terminal
@@ -460,17 +460,20 @@ herdr
 
 # Or start Pi directly inside tmux
 tmux new -A -s pi 'pi'
+
+# Or run Pi in a Rex terminal with the rex CLI on PATH
+pi
 ```
 
-With `PI_SUBAGENT_MUX` unset, the extension auto-detects Herdr before tmux because nested or stale tmux markers can coexist with a live Herdr environment. Set the variable to exactly `herdr` or `tmux` to force that backend when it is available:
+If `PI_SUBAGENT_MUX` is unset, Pi checks Herdr, then tmux, then Rex. Herdr and tmux keep their usual priority inside Rex. Rex requires a live `REX_BLOCK` from the caller's terminal. Set the variable to exactly `herdr`, `tmux`, or `rex` to force a backend:
 
 ```bash
 PI_SUBAGENT_MUX=herdr pi
-# or
 PI_SUBAGENT_MUX=tmux pi
+PI_SUBAGENT_MUX=rex pi
 ```
 
-An explicitly empty value or any other value fails closed; a forced unavailable backend does not fall back. Binary availability is checked when selection occurs rather than cached indefinitely.
+An empty or unknown value is invalid. If the forced backend is unavailable, Pi does not fall back. Rex support was tested with CLI and server `0.1.0-preview.25`, API revision 24. Rex sends all scrollback for each capture, but the extension retains only the last 256 KiB.
 
 ## Validation and testing
 
@@ -479,6 +482,12 @@ Run these commands from the repository root inside the matching terminal backend
 ```bash
 PI_SUBAGENT_MUX=herdr npm run test:integration:surface
 PI_SUBAGENT_MUX=tmux npm run test:integration:surface
+```
+
+If a Rex server is running, run the Rex smoke from the repository root. It creates and removes its own session without opening it in the app:
+
+```bash
+PI_TEST_REX=1 npm run test:integration:surface
 ```
 
 The web-tool capability checks make no model or web calls. Unit regressions use isolated `PI_CODING_AGENT_DIR` and package roots to prove pinned-good behavior and rejection of unpinned, wrong-pin/range, installed-version mismatch, duplicate, filtered, and ambiguous registrations. The production-boundary hermetic test proves that exact-name/version packages registering zero, partial, renamed, or all four tools cannot create a researcher surface unless the fresh capability probe succeeds; it also covers malformed output, extension errors, nonzero exit, timeout bounds, and temporary cleanup:
@@ -523,7 +532,7 @@ The historical post-correction run passed 6/6 in 199.084s and persisted 40 assis
 
 ## Acknowledgements
 
-Forked from [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interactive-subagents), which originated the subagent architecture, its multi-multiplexer surface layer, and the status widget; its supervision features were inspired by [RepoPrompt](https://repoprompt.com/). At the compared revision, the HazAT original supports cmux, tmux, zellij, and WezTerm. This fork does not carry all four backends: it retains tmux and selectively adds Herdr.
+Forked from [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interactive-subagents), which originated the subagent architecture, its multi-multiplexer surface layer, and the status widget; its supervision features were inspired by [RepoPrompt](https://repoprompt.com/). At the compared revision, the HazAT original supports cmux, tmux, zellij, and WezTerm. This fork does not carry all four backends: it retains tmux and adds Herdr and Rex.
 
 ## License
 
