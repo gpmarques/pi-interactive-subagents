@@ -51,6 +51,7 @@ import {
   seedSubagentSessionFile,
   summarizeSessionStats,
   SUBAGENT_LIFECYCLE_TOOLS,
+  PI_WEB_ACCESS_SOURCE,
   writeSubagentLoadout,
   type PiWebAccessPackageIdentity,
   type SessionStats,
@@ -197,8 +198,7 @@ function getAgentConfigDir(): string {
 }
 
 const PI_WEB_ACCESS_PACKAGE = "pi-web-access";
-const SUPPORTED_PI_WEB_ACCESS_VERSION = "0.27.0";
-const PI_WEB_ACCESS_SOURCE = `npm:${PI_WEB_ACCESS_PACKAGE}@${SUPPORTED_PI_WEB_ACCESS_VERSION}` as const;
+const SUPPORTED_PI_WEB_ACCESS_VERSION = PI_WEB_ACCESS_SOURCE.slice(`npm:${PI_WEB_ACCESS_PACKAGE}@`.length);
 const PI_WEB_ACCESS_TOOL_NAMES = {
   webSearch: "web_search",
   fetchContent: "fetch_content",
@@ -529,12 +529,18 @@ function resolvePiWebAccessMetadata(agentDir = getAgentConfigDir()): ResolvedPiW
       `extension entrypoint escapes the package root in ${manifestFile.path}: ${extensionSpec}`,
     );
   }
+  let entrypoint = declaredEntrypoint;
+  try {
+    if (statSync(declaredEntrypoint).isDirectory()) entrypoint = join(declaredEntrypoint, "index.js");
+  } catch {
+    // Let readCanonicalFile report a missing or invalid entrypoint.
+  }
   const extensionFile = readCanonicalFile(
-    declaredEntrypoint,
+    entrypoint,
     packageRoot,
     "pi-web-access extension entrypoint",
   );
-  if (extensionFile.path !== declaredEntrypoint) {
+  if (extensionFile.path !== entrypoint) {
     throw piWebAccessError("pi-web-access extension entrypoint must not be a symlink or redirected path");
   }
   const configIdentity = readRelevantPiWebAccessConfig(canonicalAgentDir);

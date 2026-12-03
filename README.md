@@ -178,7 +178,7 @@ The bundled Pi `worker` enables `codemode` by default when the launching host ex
 
 `safe_bash` is one such explicitly loaded custom tool. It checks a fixed denylist of dangerous command patterns and then delegates to Pi's ordinary bash implementation; it is not an OS sandbox and does not protect the separate built-in `bash` tool. Ambient/global extensions such as a `bash-guard` are disabled by `--no-extensions` and are **not inherited** by restricted children. A profile that declares `bash` therefore receives ordinary Pi bash unless another explicitly backed custom tool is declared instead.
 
-Among the bundled profiles, only `researcher` declares the four canonical web tools—`web_search`, `fetch_content`, `get_search_content`, and `source_check`—and it uses `safe_bash` rather than built-in `bash`. The web tools all resolve to one canonical extension entrypoint from the effective child agent directory's `<agent-dir>/npm/node_modules/pi-web-access/package.json` (`pi.extensions`). Resolution requires exactly one unfiltered string `"npm:pi-web-access@0.27.0"` in that agent directory's `settings.json`, verifies that the installed manifest is also exactly `pi-web-access@0.27.0`, and requires all four canonical tools to remain enabled and unrenamed in `web-search.json`. An unpinned selector, another pin or range, an object/filter registration, a duplicate, or any second registration that could identify `pi-web-access` fails closed. Package roots, manifests, entrypoints, settings, and config must remain canonical and inside their allowed roots; symlinks at those checked paths are rejected. A stale package beside Pi's installation is not a fallback, and unrelated global packages are never scanned.
+Among the bundled profiles, only `researcher` declares the four canonical web tools—`web_search`, `fetch_content`, `get_search_content`, and `source_check`—and it uses `safe_bash` rather than built-in `bash`. The web tools resolve to one canonical extension entrypoint from the effective child agent directory's `<agent-dir>/npm/node_modules/pi-web-access/package.json` (`pi.extensions`). Resolution requires exactly one unfiltered string `"npm:pi-web-access@0.48.0"` in that agent directory's `settings.json`. The installed manifest version must match the pin, and all four canonical tools must remain enabled and unrenamed in `web-search.json`. Directory entrypoints resolve to their canonical `index.js`. An unpinned selector, another pin or range, an object/filter registration, a duplicate, or any second registration that could identify `pi-web-access` fails closed. Package roots, manifests, entrypoints, settings, and config must remain canonical and inside their allowed roots; symlinks at those checked paths are rejected. A stale package beside Pi's installation is not a fallback, and unrelated global packages are never scanned.
 
 Metadata validation alone does not authorize a researcher launch. Before any researcher surface is created, the extension starts the canonical Pi executable in the exact child cwd and effective agent directory with `--mode rpc --offline --no-session --no-extensions`, the exact four-tool `--tools` allowlist, the validated package entrypoint, and a private no-tool inspector. It issues only RPC `get_state`, then requires Pi's fresh active-tool set to equal the four canonical names. The process is capped at 5 seconds in a detached process group; the group is killed with `SIGKILL` during cleanup and its nonce-bound temporary snapshot is removed in `finally`. No persistent session or prompt is created, and no model/provider or web call is made. Missing/partial/renamed registration, extension errors, malformed or uninspectable RPC state, timeout, or nonzero exit fails closed with repair guidance before surface or loadout creation.
 
@@ -240,14 +240,14 @@ cp -p "$EFFECTIVE_PI_AGENT_DIR/settings.json" "$BACKUP/settings.json"
 cp -a "$EFFECTIVE_PI_AGENT_DIR/npm" "$BACKUP/npm"
 printf 'Backup: %s\n' "$BACKUP"
 
-PI_CODING_AGENT_DIR="$EFFECTIVE_PI_AGENT_DIR" pi install npm:pi-web-access@0.27.0
+PI_CODING_AGENT_DIR="$EFFECTIVE_PI_AGENT_DIR" pi install npm:pi-web-access@0.48.0
 
 node <<'NODE'
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const root = process.env.EFFECTIVE_PI_AGENT_DIR;
-const expected = "npm:pi-web-access@0.27.0";
+const expected = "npm:pi-web-access@0.48.0";
 const settingsPath = path.join(root, "settings.json");
 const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
 function identifiesPiWebAccess(source) {
@@ -273,14 +273,16 @@ const manifest = JSON.parse(fs.readFileSync(
   "utf8",
 ));
 assert.equal(manifest.name, "pi-web-access");
-assert.equal(manifest.version, "0.27.0");
-console.log("verified exact selector and installed pi-web-access@0.27.0");
+assert.equal(manifest.version, "0.48.0");
+console.log("verified exact selector and installed pi-web-access@0.48.0");
 NODE
 ```
 
 That `pi install` replaces the current lone unpinned string by npm package identity without first uninstalling the working package. It is not a generic duplicate/object cleanup procedure: if the precondition is no longer one lone string registration, stop and review the settings rather than using destructive remove/install normalization. Unpinned, ranged, wrong-version, object/filter, duplicate, or ambiguous registrations remain fail-closed. Pi 0.84.4 skips exact npm pins during `pi update --extensions` and `pi update --all` (plain `pi update` updates Pi itself); no `pi update` form advances or repairs this pin.
 
-After verification, restart the parent Pi process and spawn a fresh researcher. Never resume an old child across this fork/package/config migration. Keep the printed backup path. To roll back both settings and installed npm state, stop Pi and use the safe staged restore below **only in the same maintenance window and only if no other package changes occurred**. Set `EFFECTIVE_PI_AGENT_DIR` to the directory that was migrated (the common global directory or a custom `<cwd>/.pi/agent`) and replace the placeholder with the concrete path printed during backup:
+The verified selector is `PI_WEB_ACCESS_SOURCE` in `pi-extension/subagents/session.ts`. Before upgrading it, test the new manifest layout, offline capability preflight, and saved-loadout identity checks; then update the selector and installed package together. Independent automatic updates are not guaranteed to remain compatible.
+
+After verification, restart the parent Pi process and spawn a fresh researcher. Never resume an old child across this fork/package/config migration. Restoring a 0.27.0 backup also requires restoring the older compatible subagent extension. Keep the printed backup path. To roll back both settings and installed npm state, stop Pi and use the safe staged restore below **only in the same maintenance window and only if no other package changes occurred**. Set `EFFECTIVE_PI_AGENT_DIR` to the directory that was migrated (the common global directory or a custom `<cwd>/.pi/agent`) and replace the placeholder with the concrete path printed during backup:
 
 ```bash
 set -euo pipefail
@@ -323,7 +325,7 @@ assert(directory(webRoot), "pi-web-access package directory is missing");
 assert(regular(webManifest), "pi-web-access package manifest is missing");
 const web = JSON.parse(fs.readFileSync(webManifest, "utf8"));
 assert.equal(web.name, "pi-web-access");
-assert.equal(web.version, "0.27.0");
+assert(["0.27.0", "0.48.0"].includes(web.version), "backup must contain a known pi-web-access version");
 NODE
 }
 

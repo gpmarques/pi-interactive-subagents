@@ -44,7 +44,8 @@ function readFreshRuntimeTools(profileName: string, root: string, inspectorPath:
   const profile = testApi.loadAgentDefaults(profileName);
   assert.ok(profile, `expected bundled ${profileName} profile`);
   const grantSpawning = !!profile.subagentAgents?.length;
-  const allowlist = testApi.buildSubagentToolAllowlist(profile.tools, { grantSpawning });
+  const effectiveTools = testApi.resolveInitialTools(profileName, profile);
+  const allowlist = testApi.buildSubagentToolAllowlist(effectiveTools, { grantSpawning });
   assert.ok(allowlist, `expected restricted ${profileName} allowlist`);
   const backingExtensions = testApi.resolveToolBackingExtensions(allowlist);
   assert.ok(backingExtensions, `expected restricted ${profileName} extension list`);

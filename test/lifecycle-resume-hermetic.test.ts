@@ -132,7 +132,7 @@ describe("hermetic safe subagent resume", () => {
     mkdirSync(packageRoot, { recursive: true });
     writeFileSync(
       join(agentDir, "settings.json"),
-      JSON.stringify({ packages: ["npm:pi-web-access@0.27.0"] }),
+      JSON.stringify({ packages: ["npm:pi-web-access@0.48.0"] }),
     );
     writeFileSync(entrypoint, [
       "const names = [\"web_search\", \"fetch_content\", \"get_search_content\", \"source_check\"];",
@@ -147,7 +147,7 @@ describe("hermetic safe subagent resume", () => {
     ].join("\n"));
     writeFileSync(manifest, JSON.stringify({
       name: "pi-web-access",
-      version: "0.27.0",
+      version: "0.48.0",
       pi: { extensions: ["./index.ts"] },
     }));
     writeFileSync(config, "{}\n");
@@ -724,7 +724,7 @@ describe("hermetic safe subagent resume", () => {
     writeSubagentLoadout(manifestSession, webLoadout());
     writeFileSync(installed.manifest, JSON.stringify({
       name: "pi-web-access",
-      version: "0.27.0",
+      version: "0.48.0",
       pi: { extensions: ["./index.ts"] },
       changedAfterSnapshot: true,
     }));

@@ -216,7 +216,7 @@ function fakeExtensionIdentities(paths: string[]) {
   }));
 }
 
-function writePiSettings(agentDir: string, packages: unknown[] = ["npm:pi-web-access@0.27.0"]): void {
+function writePiSettings(agentDir: string, packages: unknown[] = ["npm:pi-web-access@0.48.0"]): void {
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages }));
 }
@@ -234,7 +234,7 @@ function writePiWebAccessPackage(
   const entrypoint = options.entrypoint ?? "./runtime/web-tools.ts";
   const entrypointPath = join(packageRoot, entrypoint);
   const packageName = options.name ?? "pi-web-access";
-  const packageVersion = options.version ?? "0.27.0";
+  const packageVersion = options.version ?? "0.48.0";
   mkdirSync(dirname(entrypointPath), { recursive: true });
   writeFileSync(entrypointPath, options.entrypointSource ?? "export default () => {};\n");
   writeFileSync(
@@ -1817,7 +1817,7 @@ describe("subagent discovery", () => {
       const previousPackageDir = process.env.PI_PACKAGE_DIR;
       const agentDir = join(dir, "agent");
       const packageRoot = join(agentDir, "npm", "node_modules", "pi-web-access");
-      writePiSettings(agentDir, ["npm:pi-web-access@0.27.0"]);
+      writePiSettings(agentDir, ["npm:pi-web-access@0.48.0"]);
       const entrypoint = writePiWebAccessPackage(packageRoot, {
         entrypoint: "./runtime/nonstandard-entry.ts",
       });
@@ -1851,6 +1851,67 @@ describe("subagent discovery", () => {
         restoreEnvVar("PI_CODING_AGENT_DIR", previousConfigDir);
         restoreEnvVar("PI_PACKAGE_DIR", previousPackageDir);
       }
+    });
+  });
+
+  it("resolves the verified pi-web-access 0.48 directory entrypoint", () => {
+    withTempDir((dir) => {
+      const agentDir = join(dir, "agent");
+      const packageRoot = join(agentDir, "npm", "node_modules", "pi-web-access");
+      writePiSettings(agentDir, ["npm:pi-web-access@0.48.0"]);
+      const entrypoint = writePiWebAccessPackage(packageRoot, {
+        version: "0.48.0",
+        extensions: ["./dist"],
+        entrypoint: "./dist/index.js",
+      });
+
+      assert.equal(testApi.resolvePiWebAccessExtension(agentDir), realpathSync(entrypoint));
+      const allowlist = "web_search,fetch_content,get_search_content,source_check";
+      const toolExtensions = testApi.resolveToolBackingExtensions(allowlist, agentDir);
+      const toolExtensionIdentities = testApi.createToolExtensionIdentities(toolExtensions, allowlist, agentDir);
+      assert.equal(toolExtensionIdentities?.[0].piWebAccess?.source, "npm:pi-web-access@0.48.0");
+      const loadout: SubagentLoadout = {
+        agent: "researcher", toolAllowlist: allowlist, toolExtensions, toolExtensionIdentities,
+        model: null, thinking: null, systemPromptMode: null, identity: null, spawnable: null,
+        autoExit: true, cwd: dir, agentDir,
+      };
+      const sessionFile = join(dir, "researcher.jsonl");
+      writeSubagentLoadout(sessionFile, loadout);
+      const saved = readSubagentLoadout(sessionFile);
+      assert.ok(saved, "the new version's saved loadout must be readable");
+      assert.equal(testApi.verifySavedToolExtensions(saved), null);
+
+      const stale = JSON.parse(readFileSync(loadoutSidecarPath(sessionFile), "utf8"));
+      stale.toolExtensionIdentities[0].piWebAccess.source = "npm:pi-web-access@0.27.0";
+      stale.toolExtensionIdentities[0].piWebAccess.packageVersion = "0.27.0";
+      writeFileSync(loadoutSidecarPath(sessionFile), JSON.stringify(stale));
+      assert.equal(readSubagentLoadout(sessionFile), null, "old-version sessions must fail closed");
+    });
+  });
+
+  it("rejects mismatched or ambiguous pi-web-access pins", () => {
+    withTempDir((dir) => {
+      const agentDir = join(dir, "agent");
+      const packageRoot = join(agentDir, "npm", "node_modules", "pi-web-access");
+      writePiSettings(agentDir, ["npm:pi-web-access@0.48.0"]);
+      writePiWebAccessPackage(packageRoot, { version: "0.27.0" });
+      assert.throws(() => testApi.resolvePiWebAccessExtension(agentDir), /exactly 0\.48\.0/i);
+      writePiSettings(agentDir, ["npm:pi-web-access@0.27.0", "npm:pi-web-access@0.48.0"]);
+      assert.throws(() => testApi.resolvePiWebAccessExtension(agentDir), /exactly one unfiltered string/i);
+    });
+  });
+
+  it("rejects symlinked 0.48 directory entrypoints", () => {
+    withTempDir((dir) => {
+      const agentDir = join(dir, "agent");
+      const packageRoot = join(agentDir, "npm", "node_modules", "pi-web-access");
+      writePiSettings(agentDir, ["npm:pi-web-access@0.48.0"]);
+      writePiWebAccessPackage(packageRoot, { version: "0.48.0", extensions: ["./dist"] });
+      const internal = join(packageRoot, "internal-dist");
+      mkdirSync(internal);
+      writeFileSync(join(internal, "index.js"), "export default () => {};\n");
+      symlinkSync(internal, join(packageRoot, "dist"), "dir");
+      assert.throws(() => testApi.resolvePiWebAccessExtension(agentDir), /must not be a symlink/i);
     });
   });
 
@@ -1892,7 +1953,7 @@ describe("subagent discovery", () => {
       try {
         assert.throws(
           () => testApi.getToolExtensionPath("web_search"),
-          /unavailable under Pi's effective npm root.*pi install npm:pi-web-access@0\.27\.0.*fresh subagent/i,
+          /unavailable under Pi's effective npm root.*pi install npm:pi-web-access@0\.48\.0.*fresh subagent/i,
         );
 
         writePiWebAccessPackage(packageRoot, { name: "unrelated-package" });
@@ -1909,7 +1970,7 @@ describe("subagent discovery", () => {
 
         writeFileSync(
           join(packageRoot, "package.json"),
-          JSON.stringify({ name: "pi-web-access", version: "0.27.0", pi: { extensions: ["./one.ts", "./two.ts"] } }),
+          JSON.stringify({ name: "pi-web-access", version: "0.48.0", pi: { extensions: ["./one.ts", "./two.ts"] } }),
         );
         assert.throws(
           () => testApi.getToolExtensionPath("web_search"),
@@ -1918,7 +1979,7 @@ describe("subagent discovery", () => {
 
         writeFileSync(
           join(packageRoot, "package.json"),
-          JSON.stringify({ name: "pi-web-access", version: "0.27.0", pi: { extensions: ["../outside.ts"] } }),
+          JSON.stringify({ name: "pi-web-access", version: "0.48.0", pi: { extensions: ["../outside.ts"] } }),
         );
         assert.throws(
           () => testApi.getToolExtensionPath("source_check"),
@@ -1927,7 +1988,7 @@ describe("subagent discovery", () => {
 
         writeFileSync(
           join(packageRoot, "package.json"),
-          JSON.stringify({ name: "pi-web-access", version: "0.27.0", pi: { extensions: ["./missing.ts"] } }),
+          JSON.stringify({ name: "pi-web-access", version: "0.48.0", pi: { extensions: ["./missing.ts"] } }),
         );
         assert.throws(
           () => testApi.getToolExtensionPath("source_check"),
@@ -1953,25 +2014,26 @@ describe("subagent discovery", () => {
         const rejectedSelectors: Array<[string, unknown[]]> = [
           ["missing", []],
           ["unpinned", ["npm:pi-web-access"]],
+          ["old exact pin", ["npm:pi-web-access@0.27.0"]],
           ["wrong exact pin", ["npm:pi-web-access@0.26.0"]],
-          ["version range", ["npm:pi-web-access@^0.27.0"]],
-          ["filtered pinned", [{ source: "npm:pi-web-access@0.27.0" }]],
+          ["version range", ["npm:pi-web-access@^0.48.0"]],
+          ["filtered pinned", [{ source: "npm:pi-web-access@0.48.0" }]],
           ["filtered unpinned", [{ source: "npm:pi-web-access" }]],
-          ["duplicate pinned", ["npm:pi-web-access@0.27.0", "npm:pi-web-access@0.27.0"]],
-          ["pinned plus unpinned", ["npm:pi-web-access@0.27.0", "npm:pi-web-access"]],
+          ["duplicate pinned", ["npm:pi-web-access@0.48.0", "npm:pi-web-access@0.48.0"]],
+          ["pinned plus unpinned", ["npm:pi-web-access@0.48.0", "npm:pi-web-access"]],
           ["git alternative", ["git:github.com/example/pi-web-access"]],
           ["local alternative", ["../pi-web-access"]],
           [
             "pinned plus git alternative",
-            ["npm:pi-web-access@0.27.0", "git:https://github.com/example/pi-web-access.git#main"],
+            ["npm:pi-web-access@0.48.0", "git:https://github.com/example/pi-web-access.git#main"],
           ],
-          ["pinned plus local alternative", ["npm:pi-web-access@0.27.0", "../local-web-package"]],
+          ["pinned plus local alternative", ["npm:pi-web-access@0.48.0", "../local-web-package"]],
         ];
         for (const [label, packages] of rejectedSelectors) {
           writePiSettings(agentDir, packages);
           assert.throws(
             () => testApi.resolvePiWebAccessExtension(),
-            /register exactly one unfiltered string.*npm:pi-web-access@0\.27\.0/i,
+            /register exactly one unfiltered string.*npm:pi-web-access@0\.48\.0/i,
             label,
           );
         }
@@ -1992,7 +2054,7 @@ describe("subagent discovery", () => {
         writePiWebAccessPackage(packageRoot, { version: "0.10.7" });
         assert.throws(
           () => testApi.resolvePiWebAccessExtension(),
-          /unsupported pi-web-access version "0\.10\.7".*exactly 0\.27\.0/i,
+          /unsupported pi-web-access version "0\.10\.7".*exactly 0\.48\.0/i,
         );
 
         writePiWebAccessPackage(packageRoot);
@@ -2071,7 +2133,7 @@ describe("subagent discovery", () => {
             join(packageRoot, "package.json"),
             JSON.stringify({
               name: "pi-web-access",
-              version: "0.27.0",
+              version: "0.48.0",
               pi: { extensions: [extensionSpec] },
             }),
           );

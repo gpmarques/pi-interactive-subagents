@@ -81,6 +81,8 @@ export function seedSubagentSessionFile(params: {
   writeFileSync(params.childSessionFile, lines.join("\n") + "\n", "utf8");
 }
 
+export const PI_WEB_ACCESS_SOURCE = "npm:pi-web-access@0.48.0" as const;
+
 /**
  * A snapshot of everything needed to reconstruct a subagent's sandbox when its
  * session is later resumed via explicit `subagent_resume({ name, message })`
@@ -96,7 +98,7 @@ export function seedSubagentSessionFile(params: {
  * deleted.
  */
 export interface PiWebAccessPackageIdentity {
-  source: "npm:pi-web-access@0.27.0";
+  source: typeof PI_WEB_ACCESS_SOURCE;
   packageRoot: string;
   packageName: "pi-web-access";
   packageVersion: string;
@@ -243,7 +245,7 @@ export function readSubagentLoadout(sessionFile: string): SubagentLoadout | null
       const validPiWebAccessIdentity = (value: unknown): value is PiWebAccessPackageIdentity => {
         if (!value || typeof value !== "object" || Array.isArray(value)) return false;
         const identity = value as Record<string, unknown>;
-        return identity.source === "npm:pi-web-access@0.27.0" &&
+        return identity.source === PI_WEB_ACCESS_SOURCE &&
           identity.packageName === "pi-web-access" &&
           typeof identity.packageVersion === "string" &&
           identity.packageVersion.trim() !== "" &&

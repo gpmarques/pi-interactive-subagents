@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
 const CANONICAL_TOOLS = [
@@ -77,20 +77,20 @@ describe("production researcher capability preflight", { timeout: 30_000 }, () =
     root = realpathSync(mkdtempSync(join(tmpdir(), "subagent-web-preflight-hermetic-")));
     agentDir = join(root, "agent");
     packageRoot = join(agentDir, "npm", "node_modules", "pi-web-access");
-    entrypoint = join(packageRoot, "index.ts");
+    entrypoint = join(packageRoot, "dist", "index.js");
     tmuxLog = join(root, "tmux.log");
     parentSession = join(root, "parent.jsonl");
     const binDir = join(root, "bin");
-    mkdirSync(packageRoot, { recursive: true });
+    mkdirSync(dirname(entrypoint), { recursive: true });
     mkdirSync(binDir, { recursive: true });
     writeFileSync(
       join(agentDir, "settings.json"),
-      JSON.stringify({ packages: ["npm:pi-web-access@0.27.0"] }),
+      JSON.stringify({ packages: ["npm:pi-web-access@0.48.0"] }),
     );
     writeFileSync(join(packageRoot, "package.json"), JSON.stringify({
       name: "pi-web-access",
-      version: "0.27.0",
-      pi: { extensions: ["./index.ts"] },
+      version: "0.48.0",
+      pi: { extensions: ["./dist"] },
     }));
     writeFileSync(
       parentSession,
